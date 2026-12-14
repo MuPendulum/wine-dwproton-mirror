@@ -4943,12 +4943,12 @@ void loader_init( CONTEXT *context, void **entry )
         InitializeObjectAttributes( &cachyos_event_attr, &cachyos_event_string, OBJ_OPENIF, NULL, NULL );
         if (NtCreateEvent( &cachyos_event, EVENT_ALL_ACCESS, &cachyos_event_attr, NotificationEvent, FALSE ) == STATUS_SUCCESS)
         {
-            FIXME_(winediag)("wine-cachyos %s is a testing version containing experimental patches.\n", wine_get_version());
-            FIXME_(winediag)("this wine contains many experimental patches, please don't report bugs to winehq.org.\n");
+            FIXME_(winediag)("wine-dwproton %s is a testing version containing experimental patches.\n", wine_get_version());
+            FIXME_(winediag)("this wine contains many experimental patches, please only report bugs to https://dawn.wine/dawn-winery/wine-dwproton.\n");
         }
         else
         {
-            WARN_(winediag)("wine-cachyos %s is a testing version containing experimental patches.\n", wine_get_version());
+            WARN_(winediag)("wine-dwproton %s is a testing version containing experimental patches.\n", wine_get_version());
             NtClose( cachyos_event );
         }
     }
