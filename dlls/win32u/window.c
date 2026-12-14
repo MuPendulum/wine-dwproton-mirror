@@ -572,6 +572,50 @@ HWND get_parent( HWND hwnd )
     return retval;
 }
 
+/* series of bs hacks for azur promilia */
+
+static HWND promilia_popup;
+
+/* HACK: Azur Promilia puts its agreement popup inside the game window:
+ * since that doesn't currently show up correctly on wine, this hack just makes
+ * it a toplevel window owned by the game window instead, which seems to work */
+static BOOL promilia_webview_fixup( HWND hwnd, HWND parent )
+{
+    static int cached = -1;
+    if (cached == -1)
+    {
+        const WCHAR *p, *name = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
+        WCHAR exe[32];
+
+        /* sorry i was too lazy to actually write it as wchar */
+        asciiz_to_unicode( exe, "azurpromilia.exe" );
+        if ((p = wcsrchr( name, '\\' )))
+            name = p + 1;
+
+        cached = !wcsicmp( name, exe );
+    }
+
+    /* there must be a better way to implement this but we need tests... */
+    if (!cached || parent == get_desktop_window()) return FALSE;
+    if (get_window_long( hwnd, GWL_STYLE ) & WS_CHILD) return FALSE;
+    if (!(get_window_long( hwnd, GWL_EXSTYLE ) & WS_EX_LAYERED)) return FALSE;
+
+    return TRUE;
+}
+
+/* keep the game popup owned, since it tries to unparent the agreement window for whatever reason */
+static BOOL promilia_owner_fixup( HWND hwnd, LONG_PTR newval )
+{
+    if (newval || !promilia_popup)
+        return FALSE;
+
+    if (hwnd != promilia_popup)
+        return FALSE;
+
+    FIXME( "HACK: keeping popup %p owned\n", hwnd );
+    return TRUE;
+}
+
 /*****************************************************************
  *           NtUserSetParent (win32u.@)
  */
@@ -602,6 +646,14 @@ HWND WINAPI NtUserSetParent( HWND hwnd, HWND parent )
     {
         RtlSetLastWin32Error( ERROR_INVALID_WINDOW_HANDLE );
         return 0;
+    }
+
+    if (promilia_webview_fixup( hwnd, parent ))
+    {
+        FIXME( "HACK: making popup %p owned by %p\n", hwnd, parent );
+        NtUserSetWindowLongPtr( hwnd, GWLP_HWNDPARENT, (LONG_PTR)parent, FALSE );
+        promilia_popup = get_full_window_handle( hwnd );
+        return get_desktop_window();
     }
 
     /* Some applications try to set a child as a parent */
@@ -1475,6 +1527,8 @@ LONG_PTR set_window_long( HWND hwnd, INT offset, UINT size, LONG_PTR newval, BOO
     case GWLP_HWNDPARENT:
         if (win->parent == get_desktop_window())
         {
+            if (promilia_owner_fixup( win->handle, newval ))
+                newval = (LONG_PTR)win->owner;
             release_win_ptr( win );
             return (ULONG_PTR)set_window_owner( hwnd, (HWND)newval );
         }
