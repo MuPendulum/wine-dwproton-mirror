@@ -405,15 +405,17 @@ static const struct device_strings device_strings[] =
     { .id = L"VID_054C&PID_0DF2", .product = L"DualSense Wireless Controller" },
 };
 
-static const WCHAR *find_device_string( const WCHAR *device_id, ULONG index )
+static const WCHAR *find_device_string( const struct phys_device *pdo, ULONG index )
 {
-    const WCHAR *match_id = wcsrchr( device_id, '\\' ) + 1;
+    WCHAR vid_pid[18];
     DWORD i;
 
     if (index != HID_STRING_ID_IPRODUCT) return NULL;
 
+    swprintf( vid_pid, ARRAY_SIZE(vid_pid), L"VID_%04X&PID_%04X",
+              pdo->information.VendorID, pdo->information.ProductID );
     for (i = 0; i < ARRAY_SIZE(device_strings); ++i)
-        if (!wcsnicmp( device_strings[i].id, match_id, 17 ))
+        if (!wcsnicmp( device_strings[i].id, vid_pid, 17 ))
             return device_strings[i].product;
 
     return NULL;
@@ -589,7 +591,7 @@ NTSTATUS WINAPI pdo_ioctl( DEVICE_OBJECT *device, IRP *irp )
             if (code == IOCTL_HID_GET_SERIALNUMBER_STRING) index = HID_STRING_ID_ISERIALNUMBER;
             if (code == IOCTL_HID_GET_MANUFACTURER_STRING) index = HID_STRING_ID_IMANUFACTURER;
 
-            if ((str = find_device_string( pdo->base.device_id, index )))
+            if ((str = find_device_string( pdo, index )))
             {
                 irp->IoStatus.Information = (wcslen( str ) + 1) * sizeof(WCHAR);
                 if (irp->IoStatus.Information > output_len)

@@ -213,6 +213,7 @@ static const WCHAR *bus_type_str[] =
 
 static WCHAR *get_device_id(DEVICE_OBJECT *device)
 {
+    static const WCHAR bthenum_format[] = L"BTHENUM\\{00001124-0000-1000-8000-00805f9b34fb}_VID&0002%04X_PID&%04X";
     static const WCHAR input_format[] = L"&MI_%02u";
     static const WCHAR winebus_format[] = L"%s\\VID_%04X&PID_%04X";
     struct device_extension *ext = (struct device_extension *)device->DeviceExtension;
@@ -224,11 +225,17 @@ static WCHAR *get_device_id(DEVICE_OBJECT *device)
     bus_str = bus_type_str[ext->desc.bus_type];
     if (ext->desc.input != -1) input_len = 14;
 
-    len += winebus_len + input_len + wcslen(bus_str) + 1;
+    if (ext->desc.bus_type == BUS_TYPE_BLUETOOTH)
+        len = ARRAY_SIZE(bthenum_format) + input_len;
+    else
+        len = winebus_len + input_len + wcslen(bus_str) + 1;
 
     if ((dst = ExAllocatePool(PagedPool, len * sizeof(WCHAR))))
     {
-        pos += swprintf(dst + pos, len - pos, winebus_format, bus_str, ext->desc.vid, ext->desc.pid);
+        if (ext->desc.bus_type == BUS_TYPE_BLUETOOTH)
+            pos += swprintf(dst + pos, len - pos, bthenum_format, ext->desc.vid, ext->desc.pid);
+        else
+            pos += swprintf(dst + pos, len - pos, winebus_format, bus_str, ext->desc.vid, ext->desc.pid);
         if (input_len) pos += swprintf(dst + pos, len - pos, input_format, ext->desc.input);
     }
 
