@@ -21,6 +21,7 @@
 #define WIN32_NO_STATUS
 #include "windows.h"
 #include "setupapi.h"
+#include "cfgmgr32.h"
 #include "hidusage.h"
 #include "ddk/hidsdi.h"
 
@@ -84,8 +85,31 @@ static void test_device_info(HANDLE device)
     trace("Device attributes: vid:%04x pid:%04x ver:%04x\n", attributes.VendorID, attributes.ProductID, attributes.VersionNumber);
 }
 
+static void test_bluetooth_device(DEVINST devinst, const WCHAR *path)
+{
+    static const WCHAR prefix[] = L"\\\\?\\hid#{00001124-0000-1000-8000-00805f9b34fb}_vid&0002054c_pid&0ce6#";
+    HIDD_ATTRIBUTES attr = {sizeof(attr)};
+    WCHAR id[MAX_DEVICE_ID_LEN], product[128] = {0};
+    DEVINST parent;
+    HANDLE file;
+
+    if (CM_Get_Parent(&parent, devinst, 0) || CM_Get_Device_IDW(parent, id, ARRAY_SIZE(id), 0)) return;
+    if (wcsnicmp(id, L"BTHENUM\\", 8)) return;
+
+    file = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (file == INVALID_HANDLE_VALUE) return;
+    if (HidD_GetAttributes(file, &attr) && attr.VendorID == 0x054c && attr.ProductID == 0x0ce6)
+    {
+        ok(!wcsnicmp(path, prefix, ARRAY_SIZE(prefix) - 1), "Unexpected path %s.\n", wine_dbgstr_w(path));
+        ok(HidD_GetProductString(file, product, sizeof(product)) && !wcscmp(product, L"DualSense Wireless Controller"),
+           "Unexpected product %s.\n", wine_dbgstr_w(product));
+    }
+    CloseHandle(file);
+}
+
 static void run_for_each_device(device_test *test)
 {
+    SP_DEVINFO_DATA devinfo = {sizeof(devinfo)};
     GUID hid_guid;
     HDEVINFO info_set;
     DWORD index = 0;
@@ -106,9 +130,12 @@ static void run_for_each_device(device_test *test)
     {
         index ++;
 
-        if (SetupDiGetDeviceInterfaceDetailW(info_set, &interface_data, data, sizeof(*data) + detail_size, NULL, NULL))
+        if (SetupDiGetDeviceInterfaceDetailW(info_set, &interface_data, data, sizeof(*data) + detail_size, NULL, &devinfo))
         {
-            HANDLE file = CreateFileW(data->DevicePath, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, 0);
+            HANDLE file;
+
+            test_bluetooth_device(devinfo.DevInst, data->DevicePath);
+            file = CreateFileW(data->DevicePath, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, 0);
             if (file == INVALID_HANDLE_VALUE && GetLastError() == ERROR_ACCESS_DENIED)
             {
                 trace("Not enough permissions to read device %s.\n", wine_dbgstr_w(data->DevicePath));
