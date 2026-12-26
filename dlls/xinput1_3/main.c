@@ -339,21 +339,27 @@ static void controller_destroy(struct xinput_controller *controller, BOOL alread
     }
 }
 
-/* enable an opened controller, xinput_cs must be held */
-static BOOL controller_enable(struct xinput_controller *controller)
+/* queue an overlapped read of the next input report, xinput_cs must be held */
+static BOOL controller_queue_read(struct xinput_controller *controller)
 {
     ULONG report_len = controller->hid.caps.InputReportByteLength;
     char *report_buf = controller->hid.input_report_buf;
+
+    memset(&controller->hid.read_ovl, 0, sizeof(controller->hid.read_ovl));
+    controller->hid.read_ovl.hEvent = controller->read_event;
+    if (ReadFile(controller->device, report_buf, report_len, NULL, &controller->hid.read_ovl)) return TRUE;
+    return GetLastError() == ERROR_IO_PENDING;
+}
+
+/* enable an opened controller, xinput_cs must be held */
+static BOOL controller_enable(struct xinput_controller *controller)
+{
     XINPUT_VIBRATION state = controller->vibration;
-    BOOL ret;
 
     if (controller->enabled) return TRUE;
     HID_set_state(controller, &state);
 
-    memset(&controller->hid.read_ovl, 0, sizeof(controller->hid.read_ovl));
-    controller->hid.read_ovl.hEvent = controller->read_event;
-    ret = ReadFile(controller->device, report_buf, report_len, NULL, &controller->hid.read_ovl);
-    if (!ret && GetLastError() != ERROR_IO_PENDING) return FALSE;
+    if (!controller_queue_read(controller)) return FALSE;
 
     controller->enabled = TRUE;
     SetEvent(update_event);
@@ -609,11 +615,15 @@ static void read_controller_state(struct xinput_controller *controller)
     NTSTATUS status;
     USAGE buttons[11];
     ULONG i, button_length, value;
-    BOOL ret;
 
     if (!GetOverlappedResult(controller->device, &controller->hid.read_ovl, &read_len, TRUE))
     {
-        if (GetLastError() == ERROR_OPERATION_ABORTED) return;
+        if (GetLastError() == ERROR_OPERATION_ABORTED)
+        {
+            /* the read may have been cancelled because the thread that queued it exited */
+            if (controller->enabled && !controller_queue_read(controller)) controller_destroy(controller, TRUE);
+            return;
+        }
         if (GetLastError() == ERROR_ACCESS_DENIED || GetLastError() == ERROR_INVALID_HANDLE ||
             GetLastError() == ERROR_DEVICE_NOT_CONNECTED)
         {
@@ -697,10 +707,7 @@ static void read_controller_state(struct xinput_controller *controller)
     if (controller->enabled)
     {
         set_current_state(controller - controllers, &state);
-        memset(&controller->hid.read_ovl, 0, sizeof(controller->hid.read_ovl));
-        controller->hid.read_ovl.hEvent = controller->read_event;
-        ret = ReadFile(controller->device, report_buf, report_len, NULL, &controller->hid.read_ovl);
-        if (!ret && GetLastError() != ERROR_IO_PENDING) controller_destroy(controller, TRUE);
+        if (!controller_queue_read(controller)) controller_destroy(controller, TRUE);
     }
 }
 
